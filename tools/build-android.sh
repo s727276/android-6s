@@ -201,41 +201,57 @@ if [ ! -d "$MESA/.git" ]; then
   mkdir -p "$(dirname "$MESA")"
   git clone -q https://github.com/OrchardLinux/mesa.git "$MESA"
 fi
-git -C "$MESA" fetch -q origin tag v27.0.0.15 2>/dev/null || true
-git -C "$MESA" checkout -q -f 73b2de939592cc5ed0b6a051616df2cec567cb20 2>/dev/null || \
-  git -C "$MESA" checkout -q -f v27.0.0.15
-[ "$(git -C "$MESA" rev-parse HEAD)" = 73b2de939592cc5ed0b6a051616df2cec567cb20 ] || \
-  die "Mesa is not at OrchardLinux/mesa v27.0.0.15 (73b2de9)"
-git -C "$MESA" reset -q --hard
-git -C "$MESA" clean -fdq
-for p in "$ROOT"/gpu/mesa/*.patch; do
-  [ -f "$p" ] || continue
-  git -C "$MESA" apply "$p"
-done
+# Keep the patched Mesa source unless the patch set changed. Delete
+# .cache/mesa-patches.sha (or .cache/mesa) to patch it again from scratch.
+if command -v sha256sum >/dev/null 2>&1; then SHASH=sha256sum; else SHASH="shasum -a 256"; fi
+MSTAMP=$ROOT/.cache/mesa-patches.sha
+PATCHSUM=$(cat "$ROOT"/gpu/mesa/*.patch 2>/dev/null | $SHASH | cut -d' ' -f1)
+if [ "$(cat "$MSTAMP" 2>/dev/null)" = "$PATCHSUM" ] && \
+   [ "$(git -C "$MESA" rev-parse HEAD 2>/dev/null)" = 73b2de939592cc5ed0b6a051616df2cec567cb20 ]; then
+  say "Mesa source already patched, keeping it"
+else
+  git -C "$MESA" fetch -q origin tag v27.0.0.15 2>/dev/null || true
+  git -C "$MESA" checkout -q -f 73b2de939592cc5ed0b6a051616df2cec567cb20 2>/dev/null || \
+    git -C "$MESA" checkout -q -f v27.0.0.15
+  [ "$(git -C "$MESA" rev-parse HEAD)" = 73b2de939592cc5ed0b6a051616df2cec567cb20 ] || \
+    die "Mesa is not at OrchardLinux/mesa v27.0.0.15 (73b2de9)"
+  git -C "$MESA" reset -q --hard
+  git -C "$MESA" clean -fdq
+  for p in "$ROOT"/gpu/mesa/*.patch; do
+    [ -f "$p" ] || continue
+    git -C "$MESA" apply "$p"
+  done
+  echo "$PATCHSUM" > "$MSTAMP"
+fi
 
 # ---- host Mesa compiler tools ----------------------------------------------
 HB=$ROOT/.cache/mesa-build-host
 HP=$ROOT/.cache/mesa-host
 say "Mesa host compiler tools (mesa_clc, vtn_bindgen2, pco_clc, pdsc_precomp)"
-rm -rf "$HB" "$HP"
-cat > "$ROOT/out/mesa-native.ini" <<EOF
+if [ -f "$HB/build.ninja" ] && [ -x "$HP/bin/mesa_clc" ] && [ -x "$HP/bin/vtn_bindgen2" ] && \
+   [ -x "$HP/bin/pco_clc" ] && [ -x "$HP/bin/pdsc_precomp" ]; then
+  say "Mesa host tools already built, keeping them"
+else
+  rm -rf "$HB" "$HP"
+  cat > "$ROOT/out/mesa-native.ini" <<EOF
 [binaries]
 llvm-config = '$LLVM_CONFIG'
 EOF
-# Newer clang (LLVM 23, NDK r30) makes a const mismatch in the PowerVR
-# texel-buffer header an error. Keep that warning non-fatal on both builds.
-QW=-Wno-error=incompatible-pointer-types-discards-qualifiers
-HCA=
-case "$(cc --version 2>/dev/null || true)" in *clang*) HCA="-Dc_args=$QW" ;; esac
-PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG meson setup "$HB" "$MESA" \
-  --native-file "$ROOT/out/mesa-native.ini" --prefix="$HP" -Dlibdir=lib \
-  -Dplatforms= -Dgallium-drivers= -Dvulkan-drivers= -Dllvm=enabled \
-  -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dtools=imagination \
-  -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true \
-  -Dbuildtype=release -Dstrip=true -Dglx=disabled -Degl=disabled \
-  -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
-  -Dvideo-codecs= $HCA
-PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG ninja -C "$HB" -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" install
+  # Newer clang (LLVM 23, NDK r30) makes a const mismatch in the PowerVR
+  # texel-buffer header an error. Keep that warning non-fatal on both builds.
+  QW=-Wno-error=incompatible-pointer-types-discards-qualifiers
+  HCA=
+  case "$(cc --version 2>/dev/null || true)" in *clang*) HCA="-Dc_args=$QW" ;; esac
+  PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG meson setup "$HB" "$MESA" \
+    --native-file "$ROOT/out/mesa-native.ini" --prefix="$HP" -Dlibdir=lib \
+    -Dplatforms= -Dgallium-drivers= -Dvulkan-drivers= -Dllvm=enabled \
+    -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dtools=imagination \
+    -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true \
+    -Dbuildtype=release -Dstrip=true -Dglx=disabled -Degl=disabled \
+    -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
+    -Dvideo-codecs= $HCA
+  PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG ninja -C "$HB" -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" install
+fi
 for t in mesa_clc vtn_bindgen2 pco_clc pdsc_precomp; do
   [ -x "$HP/bin/$t" ] || die "Mesa host tool $t was not built"
 done
@@ -284,36 +300,43 @@ endian = 'little'
 EOF
 AB=$ROOT/.cache/mesa-build-android
 AS=$ROOT/.cache/mesa-stage
-rm -rf "$AB" "$AS"
-PATH="$HP/bin:$HOST_PATH" meson setup "$AB" "$MESA" \
-  --cross-file "$CROSS" --prefix=/vendor --libdir=lib64 \
-  -Dplatforms=android -Dplatform-sdk-version=37 -Dandroid-stub=true \
-  -Dllvm=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
-  -Dgallium-drivers=zink -Dvulkan-drivers=imagination -Degl=enabled \
-  -Dgles2=enabled -Dgbm=enabled -Dallow-fallback-for=libdrm \
-  -Dbuildtype=release -Dstrip=true -Dglvnd=disabled -Dgles1=disabled \
-  -Dopengl=true -Dglx=disabled -Dvideo-codecs= -Dgallium-va=disabled \
-  -Dimagination-srv=false -Dandroid-libbacktrace=disabled \
-  -Dandroid-libperfetto=disabled
-# The imagination targets do not get the libdrm subproject include path.
-# Find xf86drm.h in the libdrm subproject (build or source tree), or on the host.
-LD=
-for base in "$AB/subprojects" "$MESA/subprojects"; do
-  [ -d "$base" ] || continue
-  H=$(find "$base" -type f -name xf86drm.h -path '*/include/drm/*' 2>/dev/null | head -1)
-  if [ -n "$H" ]; then LD=$(cd "$(dirname "$H")" && pwd); break; fi
-done
-if [ -z "$LD" ]; then
-  for d in $(PKG_CONFIG_PATH=$HOST_PKG pkg-config --cflags-only-I libdrm 2>/dev/null | sed 's/-I//g'); do
-    if [ -f "$d/xf86drm.h" ]; then LD=$d; break; fi
-  done
-fi
-if [ -n "$LD" ] && [ -f "$LD/xf86drm.h" ]; then
-  say "libdrm headers for the imagination Vulkan driver: $LD"
-  PATH="$HP/bin:$HOST_PATH" meson configure "$AB" \
-    -Dc_args="-I$LD" -Dcpp_args="-I$LD"
+# Keep the configured build directory so finished objects are not rebuilt.
+# Delete .cache/mesa-build-android to configure it again from scratch.
+if [ -f "$AB/build.ninja" ] && [ -f "$AB/.drm-include" ]; then
+  say "Mesa Android build already configured, keeping it"
 else
-  say "xf86drm.h not found under $AB/subprojects or $MESA/subprojects; skip the libdrm include flags"
+  rm -rf "$AB" "$AS"
+  PATH="$HP/bin:$HOST_PATH" meson setup "$AB" "$MESA" \
+    --cross-file "$CROSS" --prefix=/vendor --libdir=lib64 \
+    -Dplatforms=android -Dplatform-sdk-version=37 -Dandroid-stub=true \
+    -Dllvm=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
+    -Dgallium-drivers=zink -Dvulkan-drivers=imagination -Degl=enabled \
+    -Dgles2=enabled -Dgbm=enabled -Dallow-fallback-for=libdrm \
+    -Dbuildtype=release -Dstrip=true -Dglvnd=disabled -Dgles1=disabled \
+    -Dopengl=true -Dglx=disabled -Dvideo-codecs= -Dgallium-va=disabled \
+    -Dimagination-srv=false -Dandroid-libbacktrace=disabled \
+    -Dandroid-libperfetto=disabled
+  # The imagination targets do not get the libdrm subproject include path.
+  # Find xf86drm.h in the libdrm subproject (build or source tree), or on the host.
+  LD=
+  for base in "$AB/subprojects" "$MESA/subprojects"; do
+    [ -d "$base" ] || continue
+    H=$(find "$base" -type f -name xf86drm.h -path '*/include/drm/*' 2>/dev/null | head -1)
+    if [ -n "$H" ]; then LD=$(cd "$(dirname "$H")" && pwd); break; fi
+  done
+  if [ -z "$LD" ]; then
+    for d in $(PKG_CONFIG_PATH=$HOST_PKG pkg-config --cflags-only-I libdrm 2>/dev/null | sed 's/-I//g'); do
+      if [ -f "$d/xf86drm.h" ]; then LD=$d; break; fi
+    done
+  fi
+  if [ -n "$LD" ] && [ -f "$LD/xf86drm.h" ]; then
+    say "libdrm headers for the imagination Vulkan driver: $LD"
+    PATH="$HP/bin:$HOST_PATH" meson configure "$AB" \
+      -Dc_args="-I$LD" -Dcpp_args="-I$LD" || die "meson configure failed"
+    touch "$AB/.drm-include"
+  else
+    say "xf86drm.h not found under $AB/subprojects or $MESA/subprojects; skip the libdrm include flags"
+  fi
 fi
 # libdrm's man pages may fail (no docutils); keep going, then require our libs.
 if ! PATH="$HP/bin:$HOST_PATH" ninja -C "$AB" -k 0 -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" > "$ROOT/out/mesa-build.log" 2>&1; then
