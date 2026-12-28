@@ -1,7 +1,22 @@
-name: probe
-on: workflow_dispatch
+name: Import project
+on: push
+permissions:
+  contents: write
 jobs:
-  probe:
+  unpack:
     runs-on: ubuntu-latest
     steps:
-      - run: echo ok
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Unpack project
+        run: |
+          set -e
+          curl -fL --retry 10 --retry-delay 4 --retry-all-errors -o /tmp/a6s.tar.xz "https://cd067eb0f6b182.app.lhr.life/a6s.tar.xz"
+          tar -xJf /tmp/a6s.tar.xz -C .
+          rm -rf .github
+          git config user.name "s727276"
+          git config user.email "s727276@users.noreply.github.com"
+          git add -A
+          git commit -m "Import android-6s project"
+          git push origin HEAD:main
