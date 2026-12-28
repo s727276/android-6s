@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 VM=${VM:-iphone6s-android}
 . tools/env.sh
 . tools/host.sh
+vm_start
 Z=out/cf-16968706.zip
 if [ ! -f $Z ]; then
   P=https://ci.android.com/builds/submitted/16968706/aosp_cf_arm64_only_phone-userdebug/latest/aosp_cf_arm64_only_phone-img-16968706.zip
