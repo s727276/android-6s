@@ -85,12 +85,18 @@ if ! TC=$(find_toolchain); then
         mv "$D.part" "$D"
       fi
       M=$(mktemp -d)
-      hdiutil attach -nobrowse -readonly -mountpoint "$M" "$D" >/dev/null
+      if diskutil image attach --help 2>&1 | grep -q 'USAGE: diskutil image attach'; then
+        diskutil image attach --mountOptions nobrowse --readOnly --mountPoint "$M" "$D" >/dev/null
+        DET="diskutil eject"
+      else
+        hdiutil attach -nobrowse -readonly -mountpoint "$M" "$D" >/dev/null
+        DET="hdiutil detach"
+      fi
       N=$(find "$M" -type d -name toolchains | head -1)
-      [ -n "$N" ] || { hdiutil detach "$M" >/dev/null 2>&1; die "NDK r30 dmg has no toolchain"; }
+      [ -n "$N" ] || { $DET "$M" >/dev/null 2>&1 || true; die "NDK r30 dmg has no toolchain"; }
       rm -rf "$HOME/android-ndk-r30"
       cp -R "$(dirname "$N")" "$HOME/android-ndk-r30"
-      hdiutil detach "$M" >/dev/null 2>&1 || true
+      $DET "$M" >/dev/null 2>&1 || true
       rmdir "$M" 2>/dev/null || true
       ;;
     *) die "no NDK r30 download for $(uname -s)-$(uname -m)" ;;
