@@ -22,7 +22,10 @@ vm_run sh tools/vm-images.sh
 O=$(python3 tools/odm-offset.py out/super.raw | awk '{print $1}')
 [ -n "$O" ] || { echo "The odm partition was not found in super."; exit 1; }
 dd if=out/odm.img of=out/super.raw bs=4096 seek=$((O / 4096)) conv=notrunc
-curl -L -o out/rd.zip https://nightly.link/HoolockLinux/HoolockRD/workflows/build/master/initramfs.gz.zip
+# Recovery initramfs. The upstream nightly link stopped serving it, so use
+# the copy kept with this repo's f4-ramdisk release.
+rm -f out/rd.zip
+curl -L -o out/rd.zip https://github.com/s727276/android-6s/releases/download/f4-ramdisk/initramfs.gz.zip
 unzip -o out/rd.zip -d out
 [ -f out/initramfs.gz ] || { echo "The recovery initramfs was not found."; exit 1; }
 sh boot/mkpayload.sh
