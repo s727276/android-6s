@@ -1,0 +1,13 @@
+diff --git a/src/imagination/vulkan/pvr_arch_g9p_gfx.c b/src/imagination/vulkan/pvr_arch_g9p_gfx.c
+index 17b1978..608238f 100644
+--- a/src/imagination/vulkan/pvr_arch_g9p_gfx.c
++++ b/src/imagination/vulkan/pvr_arch_g9p_gfx.c
+@@ -1617,7 +1617,7 @@ g9p_compile_state(struct pvr_device *device, const VkGraphicsPipelineCreateInfo
+                         nir_metadata_control_flow, &v);
+          }
+          {
+-            const unsigned zero = 0;
++            unsigned zero = 0;
+ 
+             NIR_PASS(_, vs_nir, nir_shader_intrinsics_pass, view_index_constant,
+                      nir_metadata_control_flow, &zero);
