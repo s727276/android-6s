@@ -53,7 +53,7 @@ host_record() {
     # util-linux script takes the command as one string
     _c=
     for _a in "$@"; do
-      _c="$_c '$(printf '%s' "$_a" | sed "s/'/'\\\\''/g")'"
+      _c="$_c '$(printf '%s' "$_a" | sed "s/'/'\\\\''/g")"
     done
     script -q -e -c "$_c" "$_f"
   else
@@ -119,5 +119,5 @@ vm_run() {
 
 vm_start() {
   [ "$HOST" = linux ] && return 0
-  limactl start "${VM:-iphone6s-android}"
+  limactl start --tty=false "${VM:-iphone6s-android}"
 }
