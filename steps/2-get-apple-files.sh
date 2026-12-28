@@ -9,6 +9,12 @@ cd "$(dirname "$0")/.."
 T=$(pwd)/tools
 U=https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77510/5D4563BF-445C-4D8D-AF56-0BAC336265F3/iPhone_4.7_15.8.8_19H422_Restore.ipsw
 IPAD=https://updates.cdn-apple.com/2024SpringFCS/fullrestores/062-47889/FBBD9227-79D6-4FAA-91B9-D20E087BE0E7/iPad_64bit_TouchID_ASTC_16.7.10_20H350_Restore.ipsw
+# Keep what was already downloaded. Delete the apple folder to fetch again.
+if [ -f apple/apple/n71-fwstart.z2fw ] && [ -n "$(find apple/firmware -type f 2>/dev/null | head -1)" ]; then
+  echo "Apple files already downloaded, keeping them"
+  echo "apple files done"
+  exit 0
+fi
 rm -rf apple/ipsw apple/ipad apple/firmware
 mkdir -p apple/ipsw apple/ipad apple/firmware apple/apple
 cd apple/ipsw
