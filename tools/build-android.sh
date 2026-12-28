@@ -243,6 +243,24 @@ done
 # ---- Android cross build ---------------------------------------------------
 say "Mesa Android cross build (PowerVR Vulkan + zink)"
 CROSS=$ROOT/out/mesa-android.cross
+# Mesa links with c_ld and cpp_ld. The NDK bin/lld is the generic driver and
+# fails this link; use the ELF driver bin/ld.lld. If ld.lld is absent, keep
+# lld and tell clang -fuse-ld=lld.
+if [ -x "$TC/bin/ld.lld" ]; then
+  XLD="tc + '/bin/ld.lld'"
+  XLDF=
+else
+  say "no $TC/bin/ld.lld; falling back to -fuse-ld=lld"
+  [ -x "$TC/bin/lld" ] || die "NDK toolchain has no $TC/bin/ld.lld or $TC/bin/lld"
+  XLD="tc + '/bin/lld'"
+  XLDF=", '-fuse-ld=lld'"
+fi
+for t in clang clang++ llvm-ar llvm-strip; do
+  if [ ! -x "$TC/bin/$t" ]; then
+    ls "$TC/bin" >&2
+    die "NDK toolchain has no $t in $TC/bin"
+  fi
+done
 cat > "$CROSS" <<EOF
 [constants]
 tc = '$TC'
@@ -251,10 +269,10 @@ common = ['--target=aarch64-linux-android$API', '--sysroot=' + sysroot]
 
 [binaries]
 ar = tc + '/bin/llvm-ar'
-c = [tc + '/bin/clang'] + common + ['-Wno-error=incompatible-pointer-types-discards-qualifiers']
-cpp = [tc + '/bin/clang++'] + common + ['-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '--start-no-unused-arguments', '-static-libstdc++', '--end-no-unused-arguments']
-c_ld = tc + '/bin/lld'
-cpp_ld = tc + '/bin/lld'
+c = [tc + '/bin/clang'] + common + ['-Wno-error=incompatible-pointer-types-discards-qualifiers'$XLDF]
+cpp = [tc + '/bin/clang++'] + common + ['-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '--start-no-unused-arguments', '-static-libstdc++', '--end-no-unused-arguments'$XLDF]
+c_ld = $XLD
+cpp_ld = $XLD
 strip = tc + '/bin/llvm-strip'
 pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/nonexistent', 'pkg-config']
 
