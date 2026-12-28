@@ -222,6 +222,11 @@ cat > "$ROOT/out/mesa-native.ini" <<EOF
 [binaries]
 llvm-config = '$LLVM_CONFIG'
 EOF
+# Newer clang (LLVM 23, NDK r30) makes a const mismatch in the PowerVR
+# texel-buffer header an error. Keep that warning non-fatal on both builds.
+QW=-Wno-error=incompatible-pointer-types-discards-qualifiers
+HCA=
+case "$(cc --version 2>/dev/null || true)" in *clang*) HCA="-Dc_args=$QW" ;; esac
 PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG meson setup "$HB" "$MESA" \
   --native-file "$ROOT/out/mesa-native.ini" --prefix="$HP" -Dlibdir=lib \
   -Dplatforms= -Dgallium-drivers= -Dvulkan-drivers= -Dllvm=enabled \
@@ -229,7 +234,7 @@ PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG meson setup "$HB" "$MESA" \
   -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true \
   -Dbuildtype=release -Dstrip=true -Dglx=disabled -Degl=disabled \
   -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
-  -Dvideo-codecs=
+  -Dvideo-codecs= $HCA
 PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG ninja -C "$HB" -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" install
 for t in mesa_clc vtn_bindgen2 pco_clc pdsc_precomp; do
   [ -x "$HP/bin/$t" ] || die "Mesa host tool $t was not built"
@@ -246,7 +251,7 @@ common = ['--target=aarch64-linux-android$API', '--sysroot=' + sysroot]
 
 [binaries]
 ar = tc + '/bin/llvm-ar'
-c = [tc + '/bin/clang'] + common
+c = [tc + '/bin/clang'] + common + ['-Wno-error=incompatible-pointer-types-discards-qualifiers']
 cpp = [tc + '/bin/clang++'] + common + ['-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '--start-no-unused-arguments', '-static-libstdc++', '--end-no-unused-arguments']
 c_ld = tc + '/bin/lld'
 cpp_ld = tc + '/bin/lld'
