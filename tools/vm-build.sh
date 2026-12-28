@@ -30,6 +30,9 @@ else
   # Make the A9 display drive report the vkms driver name so Cuttlefish's
   # minigbm allocates dumb buffers for /dev/dri/card0.
   git apply $W/kernel/apple-adbe-vkms-name.patch
+  # Build fixes: brcmfmac debug call needs its bus, xt_ecn needs the DSCP mask.
+  sed -i 's/brcmf_info(/brcmf_err(bus, /g' drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c
+  sed -i 's|^#include <linux/netfilter/xt_ecn.h>|#include <linux/netfilter/xt_ecn.h>\n#ifndef XT_DSCP_MASK\n#define XT_DSCP_MASK 0xfc\n#endif|' net/netfilter/xt_ecn.c
   cp $W/kernel/config .config
   # Firmware: built-in for GPU, Bluetooth, Wi-Fi and regulatory.db, plus the
   # touch firmware. get-firmware.py fills apple/firmware; step 2 builds z2fw.
