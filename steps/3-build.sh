@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 VM=${VM:-iphone6s-android}
 . tools/env.sh
 . tools/host.sh
+vm_start
 [ -f apple/apple/n71-fwstart.z2fw ] || { echo "Run sh steps/2-get-apple-files.sh first."; exit 1; }
 sh tools/build-android.sh
 # Save the kernel build output to a log file and still show it on screen.
