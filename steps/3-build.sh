@@ -6,7 +6,9 @@ VM=${VM:-iphone6s-android}
 . tools/host.sh
 [ -f apple/apple/n71-fwstart.z2fw ] || { echo "Run sh steps/2-get-apple-files.sh first."; exit 1; }
 sh tools/build-android.sh
-vm_run sh tools/vm-build.sh
+# Save the kernel build output to a log file and still show it on screen.
+vm_run sh tools/vm-build.sh 2>&1 | tee out/kernel-build.log
+[ -f out/Image.gz ] || { echo "kernel build failed; see out/kernel-build.log"; exit 1; }
 [ -d m1n1 ] || git clone https://github.com/OrchardLinux/m1n1.git m1n1
 cd m1n1
 P=77d828dadeab3c5083a83fa0f70a5bdb02e663ea
