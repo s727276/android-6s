@@ -8,6 +8,9 @@ elif command -v brew >/dev/null 2>&1; then
   PM=brew
   B=$(brew --prefix)
   PATH=$B/opt/rustup/bin:$PATH
+  # Homebrew bison is keg-only; macOS /usr/bin/bison is 2.3 and cannot parse
+  # Mesa's .y files. Put Homebrew's bison first when it is installed.
+  PATH=$B/opt/bison/bin:$PATH
   LLVM=$B/opt/llvm@22/bin/
   LLD=$B/opt/lld@22/bin/
 elif [ -x /opt/local/bin/port ]; then
