@@ -296,11 +296,24 @@ PATH="$HP/bin:$HOST_PATH" meson setup "$AB" "$MESA" \
   -Dimagination-srv=false -Dandroid-libbacktrace=disabled \
   -Dandroid-libperfetto=disabled
 # The imagination targets do not get the libdrm subproject include path.
-LD=$(find "$AB/subprojects/libdrm" -type f -name 'drm.h' -path '*/include/drm/*' 2>/dev/null | head -1)
-LD=$(dirname "$(dirname "$LD")" 2>/dev/null || true)
-if [ -n "$LD" ] && [ -d "$LD" ]; then
+# Find xf86drm.h in the libdrm subproject (build or source tree), or on the host.
+LD=
+for base in "$AB/subprojects" "$MESA/subprojects"; do
+  [ -d "$base" ] || continue
+  H=$(find "$base" -type f -name xf86drm.h -path '*/include/drm/*' 2>/dev/null | head -1)
+  if [ -n "$H" ]; then LD=$(cd "$(dirname "$H")" && pwd); break; fi
+done
+if [ -z "$LD" ]; then
+  for d in $(PKG_CONFIG_PATH=$HOST_PKG pkg-config --cflags-only-I libdrm 2>/dev/null | sed 's/-I//g'); do
+    if [ -f "$d/xf86drm.h" ]; then LD=$d; break; fi
+  done
+fi
+if [ -n "$LD" ] && [ -f "$LD/xf86drm.h" ]; then
+  say "libdrm headers for the imagination Vulkan driver: $LD"
   PATH="$HP/bin:$HOST_PATH" meson configure "$AB" \
-    -Dc_args="-I$LD -I$LD/include/drm" -Dcpp_args="-I$LD -I$LD/include/drm"
+    -Dc_args="-I$LD" -Dcpp_args="-I$LD"
+else
+  say "xf86drm.h not found under $AB/subprojects or $MESA/subprojects; skip the libdrm include flags"
 fi
 # libdrm's man pages may fail (no docutils); keep going, then require our libs.
 if ! PATH="$HP/bin:$HOST_PATH" ninja -C "$AB" -k 0 -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" > "$ROOT/out/mesa-build.log" 2>&1; then
