@@ -1,0 +1,12 @@
+diff --git a/src/imagination/vulkan/meson.build b/src/imagination/vulkan/meson.build
+index abcad82..5e5ab50 100644
+--- a/src/imagination/vulkan/meson.build
++++ b/src/imagination/vulkan/meson.build
+@@ -219,6 +219,7 @@ foreach arch : ['rogue']
+     ],
+     dependencies : [
+       dep_valgrind,
++      dep_libdrm,
+       idep_nir_headers,
+       idep_pco_uscgen_programs_headers,
+       idep_pdsc_precomp_programs_headers,
