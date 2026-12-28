@@ -8,7 +8,7 @@ vm_start
 Z=out/cf-16968706.zip
 if [ ! -f $Z ]; then
   P=https://ci.android.com/builds/submitted/16968706/aosp_cf_arm64_only_phone-userdebug/latest/aosp_cf_arm64_only_phone-img-16968706.zip
-  U=$(curl -sL "$P" | grep -o 'https://storage.googleapis.com[^\"]*' | head -1 | sed 's/\\u0026/\&/g')
+  U=$(curl -sL "$P" | grep -o 'https://storage.googleapis\.com[^"]*' | head -1 | sed 's/\\u0026/\&/g')
   [ -n "$U" ] || { echo "Google did not give a download link. Run this step again."; exit 1; }
   curl -L -o $Z.part "$U"
   mv $Z.part $Z
