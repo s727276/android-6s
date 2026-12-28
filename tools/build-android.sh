@@ -92,10 +92,32 @@ if ! TC=$(find_toolchain); then
         hdiutil attach -nobrowse -readonly -mountpoint "$M" "$D" >/dev/null
         DET="hdiutil detach"
       fi
-      N=$(find "$M" -type d -name toolchains | head -1)
-      [ -n "$N" ] || { $DET "$M" >/dev/null 2>&1 || true; die "NDK r30 dmg has no toolchain"; }
+      C=$(find "$M" -path '*/toolchains/llvm/prebuilt/*/bin/clang' | head -1)
+      if [ -z "$C" ]; then
+        echo "build-android: no NDK clang found under $M. Found:" >&2
+        find "$M" -maxdepth 6 -print >&2
+        $DET "$M" >/dev/null 2>&1 || true
+        die "NDK r30 dmg has no toolchain"
+      fi
+      R=${C%/toolchains/llvm/prebuilt/*/bin/clang}
+      T=${C%/bin/clang}
+      if [ ! -d "$R/toolchains" ] || [ ! -d "$T/sysroot" ]; then
+        echo "build-android: incomplete NDK at $R (clang: $C). Found under $M:" >&2
+        find "$M" -maxdepth 6 -print >&2
+        $DET "$M" >/dev/null 2>&1 || true
+        die "NDK r30 dmg has no toolchain"
+      fi
       rm -rf "$HOME/android-ndk-r30"
-      cp -R "$(dirname "$N")" "$HOME/android-ndk-r30"
+      say "copying NDK from $R"
+      cp -R "$R" "$HOME/android-ndk-r30"
+      chmod +x "$HOME/android-ndk-r30"/toolchains/llvm/prebuilt/*/bin/clang 2>/dev/null || true
+      CP=${C#"$R"/}
+      if [ ! -x "$HOME/android-ndk-r30/$CP" ]; then
+        echo "build-android: copied NDK has no clang at $HOME/android-ndk-r30/$CP. Found under $M:" >&2
+        find "$M" -maxdepth 6 -print >&2
+        $DET "$M" >/dev/null 2>&1 || true
+        die "NDK r30 did not unpack to $HOME/android-ndk-r30"
+      fi
       $DET "$M" >/dev/null 2>&1 || true
       rmdir "$M" 2>/dev/null || true
       ;;
