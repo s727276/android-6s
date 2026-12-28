@@ -5,7 +5,9 @@
 set -e
 cd "$(dirname "$0")/.." || exit 1
 rm -f out/odm.img out/metadata.img
-mkfs.erofs -b 4096 --all-root -T 0 out/odm.img android/odm
+# -x-1: no xattrs, because the source folder is shared from the Mac and
+# cannot store them (mkfs.erofs error 61).
+mkfs.erofs -b 4096 --all-root -T 0 -x-1 out/odm.img android/odm
 [ $(stat -c %s out/odm.img) -le 520192 ] || {
   echo "vm-images: ODM image is too large for the 520192-byte odm slot"
   exit 1
