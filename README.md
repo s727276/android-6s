@@ -72,9 +72,14 @@ sh steps/1-setup-mac.sh
 
 Installs the Mac build tools, creates the Linux VM, and builds
 `remote_boot`. New in milestone 2: `llvm`, `libclc`, `spirv-tools`,
-`spirv-llvm-translator` and `pkg-config` on Homebrew (needed for Mesa's host
-compiler tools), plus `unzip` in the VM. With MacPorts, install those host
-tools yourself if `build-android.sh` reports one missing.
+`spirv-llvm-translator`, `pkg-config` and `glslang` on Homebrew (needed for
+Mesa's host compiler tools), plus `unzip` in the VM. With MacPorts, install
+those host tools yourself if `build-android.sh` reports one missing.
+
+Mesa also needs Python modules (`mako`, PyYAML, `packaging`). Homebrew
+Python does not include them. `build-android.sh` checks for them and makes
+a small Python environment in `.cache/mesa-py` when they are missing. You
+do not need to run `pip` yourself.
 
 ### 2. Download Apple files, build everything, fetch Android
 

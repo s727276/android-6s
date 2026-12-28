@@ -3,10 +3,11 @@
 # zink) and the native programs for aarch64 Android, into out/payload.
 # Runs on the Mac (or on Linux) before step 3's kernel build.
 #
-# Requirements: meson, ninja, pkg-config, glslangValidator, the NDK r30
-# (fetched here if missing), and for the Mesa host compiler tools: LLVM
-# headers/llvm-config, libclc, spirv-llvm-translator and spirv-tools with
-# their pkg-config files.
+# Requirements: meson, ninja, pkg-config, glslangValidator, python3 with the
+# mako, PyYAML and packaging modules (put in .cache/mesa-py here if missing),
+# the NDK r30 (fetched here if missing), and for the Mesa host compiler
+# tools: LLVM headers/llvm-config, libclc, spirv-llvm-translator and
+# spirv-tools with their pkg-config files.
 set -e
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
@@ -34,6 +35,41 @@ else
   need ld.lld
 fi
 [ -z "$MISSING" ] || die "missing:$MISSING (run sh steps/1-setup-mac.sh)"
+
+# ---- preflight: Python modules for Mesa (mako, PyYAML, packaging) ----------
+# Mesa's meson.build accepts a Python only if it can import these modules.
+# Homebrew Python is externally managed, so make a small venv under .cache
+# and put it first on PATH for Meson. This needs no system Python change.
+py_missing() { # print the modules $1 cannot import (empty if all are there)
+  out=
+  for m in mako yaml packaging; do
+    "$1" -c "import $m" >/dev/null 2>&1 || out="$out $m"
+  done
+  echo "$out"
+}
+PYV=$ROOT/.cache/mesa-py
+PY3=$(command -v python3 2>/dev/null || true)
+[ -n "$PY3" ] || die "missing: python3 (run sh steps/1-setup-mac.sh)"
+if [ -x "$PYV/bin/python3" ] && [ -z "$(py_missing "$PYV/bin/python3")" ]; then
+  PATH=$PYV/bin:$PATH
+elif [ -n "$(py_missing "$PY3")" ]; then
+  say "setting up Python modules for Mesa (mako, PyYAML, packaging)"
+  rm -rf "$PYV"
+  mkdir -p "$ROOT/.cache"
+  "$PY3" -m venv "$PYV" >/dev/null 2>&1 || true
+  if [ -x "$PYV/bin/python3" ]; then
+    "$PYV/bin/python3" -m pip install -q --disable-pip-version-check mako pyyaml packaging >/dev/null 2>&1 || true
+  fi
+  if [ -x "$PYV/bin/python3" ] && [ -z "$(py_missing "$PYV/bin/python3")" ]; then
+    PATH=$PYV/bin:$PATH
+  else
+    rm -rf "$PYV"
+    "$PY3" -m pip install -q --disable-pip-version-check --user --break-system-packages mako pyyaml packaging >/dev/null 2>&1 || true
+    if [ -n "$(py_missing "$PY3")" ]; then
+      die "python3 $PY3 cannot import:$(py_missing "$PY3") (run: $PY3 -m pip install --user --break-system-packages mako pyyaml packaging)"
+    fi
+  fi
+fi
 
 # ---- host compiler tools dependencies --------------------------------------
 if command -v brew >/dev/null 2>&1; then
