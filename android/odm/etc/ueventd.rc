@@ -1,0 +1,8 @@
+# Touchscreen event nodes: owned by root, readable by Android's input group.
+/dev/input/* 0660 root input
+# Virtual keyboard for the 6s Home/Volume/Power buttons.
+/dev/uinput 0660 root input
+# ADBE display (renamed vkms) and PowerVR render node.
+/dev/dri/* 0660 root graphics drmrpc
+# iPhone Speaker simple-audio-card and codec control.
+/dev/snd/* 0660 root audio

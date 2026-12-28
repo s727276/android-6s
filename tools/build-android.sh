@@ -1,0 +1,249 @@
+#!/bin/sh
+# Build the Sightless OS graphics userspace (Orchard Mesa PowerVR Vulkan +
+# zink) and the native programs for aarch64 Android, into out/payload.
+# Runs on the Mac (or on Linux) before step 3's kernel build.
+#
+# Requirements: meson, ninja, pkg-config, the NDK r30 (fetched here if
+# missing), and for the Mesa host compiler tools: LLVM headers/llvm-config,
+# libclc, spirv-llvm-translator and spirv-tools with their pkg-config files.
+set -e
+cd "$(dirname "$0")/.." || exit 1
+ROOT=$(pwd)
+. tools/env.sh
+
+die() { echo "build-android: $*" >&2; exit 1; }
+say() { echo "== $*"; }
+
+for t in meson ninja pkg-config git python3 curl; do
+  command -v $t >/dev/null 2>&1 || die "missing $t (run sh steps/1-setup-mac.sh)"
+done
+
+# ---- host compiler tools dependencies --------------------------------------
+if command -v brew >/dev/null 2>&1; then
+  B=$(brew --prefix)
+  LLVM_PREFIX=$(brew --prefix llvm 2>/dev/null || true)
+  [ -n "$LLVM_PREFIX" ] || LLVM_PREFIX=$(brew --prefix llvm@22 2>/dev/null || true)
+  [ -x "$LLVM_PREFIX/bin/llvm-config" ] || die "llvm is missing (brew install llvm libclc spirv-tools spirv-llvm-translator)"
+  LLVM_CONFIG=$LLVM_PREFIX/bin/llvm-config
+  HOST_PATH=$LLVM_PREFIX/bin:$PATH
+  HOST_PKG=$B/opt/spirv-tools/lib/pkgconfig:$B/opt/spirv-llvm-translator/lib/pkgconfig:$B/opt/libclc/share/pkgconfig:$B/lib/pkgconfig:$B/share/pkgconfig
+  if [ -d "$LLVM_PREFIX/lib/pkgconfig" ]; then HOST_PKG=$HOST_PKG:$LLVM_PREFIX/lib/pkgconfig; fi
+  for d in "$B/share/pkgconfig" /usr/local/share/pkgconfig; do
+    [ -d "$d" ] && HOST_PKG=$HOST_PKG:$d
+  done
+  export HOST_PKG
+else
+  LLVM_CONFIG=$(command -v llvm-config 2>/dev/null || true)
+  if [ -z "$LLVM_CONFIG" ]; then
+    LLVM_CONFIG=$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1 || true)
+  fi
+  [ -n "$LLVM_CONFIG" ] || die "llvm-config not found (install llvm-dev)"
+  HOST_PATH=$PATH
+  HOST_PKG=${PKG_CONFIG_PATH:-}
+  export HOST_PKG
+fi
+HOST_PATH=$ROOT/.cache/mesa-host/bin:$HOST_PATH
+
+# Print which pkg-config modules the Mesa host tools need are missing.
+for m in libclc spirv-tools LLVMSPIRVLib; do
+  if ! PKG_CONFIG_PATH=$HOST_PKG pkg-config --exists "$m" 2>/dev/null; then
+    case "$m" in
+      LLVMSPIRVLib) pn=spirv-llvm-translator ;;
+      *) pn=$m ;;
+    esac
+    die "pkg-config module $m is missing (install $pn; brew: brew install libclc spirv-tools spirv-llvm-translator)"
+  fi
+done
+
+# ---- NDK r30 ---------------------------------------------------------------
+NDK=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$HOME/android-ndk-r30}}
+find_toolchain() {
+  for d in "$NDK"/toolchains/llvm/prebuilt/*; do
+    [ -x "$d/bin/clang" ] && [ -d "$d/sysroot" ] && { echo "$d"; return 0; }
+  done
+  return 1
+}
+if ! TC=$(find_toolchain); then
+  say "downloading Android NDK r30"
+  mkdir -p "$ROOT/.cache"
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64)
+      Z="$ROOT/.cache/android-ndk-r30-linux.zip"
+      if [ ! -f "$Z" ]; then
+        curl -fL -o "$Z.part" https://dl.google.com/android/repository/android-ndk-r30-linux.zip
+        echo "753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2  $Z.part" | shasum -a 256 -c - >/dev/null
+        mv "$Z.part" "$Z"
+      fi
+      rm -rf "$HOME/android-ndk-r30"
+      unzip -q "$Z" -d "$HOME"
+      ;;
+    Darwin-*)
+      D="$ROOT/.cache/android-ndk-r30-darwin.dmg"
+      if [ ! -f "$D" ]; then
+        curl -fL -o "$D.part" https://dl.google.com/android/repository/android-ndk-r30-darwin.dmg
+        echo "48591224b6657f46eebbc9d95d4af09bbed8d107  $D.part" | shasum -a 1 -c - >/dev/null
+        mv "$D.part" "$D"
+      fi
+      M=$(mktemp -d)
+      hdiutil attach -nobrowse -readonly -mountpoint "$M" "$D" >/dev/null
+      N=$(find "$M" -type d -name toolchains | head -1)
+      [ -n "$N" ] || { hdiutil detach "$M" >/dev/null 2>&1; die "NDK r30 dmg has no toolchain"; }
+      rm -rf "$HOME/android-ndk-r30"
+      cp -R "$(dirname "$N")" "$HOME/android-ndk-r30"
+      hdiutil detach "$M" >/dev/null 2>&1 || true
+      rmdir "$M" 2>/dev/null || true
+      ;;
+    *) die "no NDK r30 download for $(uname -s)-$(uname -m)" ;;
+  esac
+  TC=$(find_toolchain) || die "NDK r30 did not unpack to $NDK"
+fi
+HOST=$(basename "$TC")
+API=
+for d in "$TC"/bin/aarch64-linux-android*-clang; do
+  [ -x "$d" ] || continue
+  v=$(basename "$d" | sed 's/^aarch64-linux-android\([0-9]*\)-clang$/\1/')
+  case "$v" in ''|*[!0-9]*) continue ;; esac
+  if [ "$v" -ge 35 ]; then API=$v; fi   # sorted by shell glob, keep highest
+done
+[ -n "$API" ] || die "NDK r30 at $NDK has no aarch64 API >= 35 clang"
+CC=$TC/bin/aarch64-linux-android$API-clang
+STRIP=$TC/bin/llvm-strip
+[ -x "$CC" ] || die "missing $CC"
+say "NDK $NDK ($HOST), API $API"
+
+mkdir -p out/payload/gpu out/payload/bin
+
+# ---- Mesa source -----------------------------------------------------------
+MESA=${MESA_SRC:-$ROOT/.cache/mesa}
+if [ ! -d "$MESA/.git" ]; then
+  say "cloning OrchardLinux/mesa"
+  mkdir -p "$(dirname "$MESA")"
+  git clone -q https://github.com/OrchardLinux/mesa.git "$MESA"
+fi
+git -C "$MESA" fetch -q origin tag v27.0.0.15 2>/dev/null || true
+git -C "$MESA" checkout -q -f 73b2de939592cc5ed0b6a051616df2cec567cb20 2>/dev/null || \
+  git -C "$MESA" checkout -q -f v27.0.0.15
+[ "$(git -C "$MESA" rev-parse HEAD)" = 73b2de939592cc5ed0b6a051616df2cec567cb20 ] || \
+  die "Mesa is not at OrchardLinux/mesa v27.0.0.15 (73b2de9)"
+git -C "$MESA" reset -q --hard
+git -C "$MESA" clean -fdq
+for p in "$ROOT"/gpu/mesa/*.patch; do
+  [ -f "$p" ] || continue
+  git -C "$MESA" apply "$p"
+done
+
+# ---- host Mesa compiler tools ----------------------------------------------
+HB=$ROOT/.cache/mesa-build-host
+HP=$ROOT/.cache/mesa-host
+say "Mesa host compiler tools (mesa_clc, vtn_bindgen2, pco_clc, pdsc_precomp)"
+rm -rf "$HB" "$HP"
+cat > "$ROOT/out/mesa-native.ini" <<EOF
+[binaries]
+llvm-config = '$LLVM_CONFIG'
+EOF
+PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG meson setup "$HB" "$MESA" \
+  --native-file "$ROOT/out/mesa-native.ini" --prefix="$HP" -Dlibdir=lib \
+  -Dplatforms= -Dgallium-drivers= -Dvulkan-drivers= -Dllvm=enabled \
+  -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dtools=imagination \
+  -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true \
+  -Dbuildtype=release -Dstrip=true -Dglx=disabled -Degl=disabled \
+  -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
+  -Dvideo-codecs=
+PATH=$HOST_PATH PKG_CONFIG_PATH=$HOST_PKG ninja -C "$HB" -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" install
+for t in mesa_clc vtn_bindgen2 pco_clc pdsc_precomp; do
+  [ -x "$HP/bin/$t" ] || die "Mesa host tool $t was not built"
+done
+
+# ---- Android cross build ---------------------------------------------------
+say "Mesa Android cross build (PowerVR Vulkan + zink)"
+CROSS=$ROOT/out/mesa-android.cross
+cat > "$CROSS" <<EOF
+[constants]
+tc = '$TC'
+sysroot = tc + '/sysroot'
+common = ['--target=aarch64-linux-android$API', '--sysroot=' + sysroot]
+
+[binaries]
+ar = tc + '/bin/llvm-ar'
+c = [tc + '/bin/clang'] + common
+cpp = [tc + '/bin/clang++'] + common + ['-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '--start-no-unused-arguments', '-static-libstdc++', '--end-no-unused-arguments']
+c_ld = tc + '/bin/lld'
+cpp_ld = tc + '/bin/lld'
+strip = tc + '/bin/llvm-strip'
+pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/nonexistent', 'pkg-config']
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8'
+endian = 'little'
+EOF
+AB=$ROOT/.cache/mesa-build-android
+AS=$ROOT/.cache/mesa-stage
+rm -rf "$AB" "$AS"
+PATH="$HP/bin:$HOST_PATH" meson setup "$AB" "$MESA" \
+  --cross-file "$CROSS" --prefix=/vendor --libdir=lib64 \
+  -Dplatforms=android -Dplatform-sdk-version=37 -Dandroid-stub=true \
+  -Dllvm=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
+  -Dgallium-drivers=zink -Dvulkan-drivers=imagination -Degl=enabled \
+  -Dgles2=enabled -Dgbm=enabled -Dallow-fallback-for=libdrm \
+  -Dbuildtype=release -Dstrip=true -Dglvnd=disabled -Dgles1=disabled \
+  -Dopengl=true -Dglx=disabled -Dvideo-codecs= -Dgallium-va=disabled \
+  -Dimagination-srv=false -Dandroid-libbacktrace=disabled \
+  -Dandroid-libperfetto=disabled
+# The imagination targets do not get the libdrm subproject include path.
+LD=$(find "$AB/subprojects/libdrm" -type f -name 'drm.h' -path '*/include/drm/*' 2>/dev/null | head -1)
+LD=$(dirname "$(dirname "$LD")" 2>/dev/null || true)
+if [ -n "$LD" ] && [ -d "$LD" ]; then
+  PATH="$HP/bin:$HOST_PATH" meson configure "$AB" \
+    -Dc_args="-I$LD -I$LD/include/drm" -Dcpp_args="-I$LD -I$LD/include/drm"
+fi
+# libdrm's man pages may fail (no docutils); keep going, then require our libs.
+if ! PATH="$HP/bin:$HOST_PATH" ninja -C "$AB" -k 0 -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" > "$ROOT/out/mesa-build.log" 2>&1; then
+  echo "build-android: ninja exited nonzero; see out/mesa-build.log (continuing if all four libraries exist)"
+fi
+DESTDIR="$AS" PATH="$HP/bin:$HOST_PATH" meson install -C "$AB" --no-rebuild --skip-subprojects >/dev/null 2>&1 || true
+
+pick() {
+  # copy the first existing library matching the names, from stage or build
+  for base in "$AS" "$AB"; do
+    for pat in "$@"; do
+      f=$(find "$base" -type f -name "$pat" 2>/dev/null | head -1)
+      if [ -n "$f" ]; then echo "$f"; return 0; fi
+    done
+  done
+  return 1
+}
+missing_mesa() { tail -80 "$ROOT/out/mesa-build.log" >&2 2>/dev/null || true; die "$*"; }
+E=$(pick 'libEGL.so' 'libEGL.so.*') || missing_mesa "Mesa libEGL did not build"
+G=$(pick 'libGLESv2.so' 'libGLESv2.so.*') || missing_mesa "Mesa libGLESv2 did not build"
+D=$(pick 'libgallium_dri.so') || missing_mesa "Mesa libgallium_dri did not build"
+V=$(pick 'libvulkan_powervr_mesa.so') || missing_mesa "Mesa PowerVR Vulkan did not build"
+cp "$E" out/payload/gpu/libEGL_mesa.so
+cp "$G" out/payload/gpu/libGLESv2_mesa.so
+cp "$D" out/payload/gpu/libgallium_dri.so
+cp "$V" out/payload/gpu/vulkan.powervr.so
+# Make sure the files are Android aarch64 ELF.
+for f in out/payload/gpu/*.so; do
+  file "$f" | grep -q 'ARM aarch64' || die "$f is not an aarch64 ELF"
+done
+ls -lh out/payload/gpu
+
+# ---- native programs -------------------------------------------------------
+say "native programs"
+CFLAGS="-O2 -Wall -Wextra -fPIE -pie"
+$CC --target=aarch64-linux-android$API $CFLAGS android/native/n71keys.c -o out/payload/bin/n71keys
+$CC --target=aarch64-linux-android$API $CFLAGS android/native/n71bt.c -o out/payload/bin/n71bt
+$CC --target=aarch64-linux-android$API $CFLAGS android/native/n71gpu-test.c -o out/payload/bin/n71gpu-test -lEGL -lGLESv2 -lvulkan -lm
+for f in out/payload/bin/n71keys out/payload/bin/n71bt out/payload/bin/n71gpu-test; do
+  $STRIP --strip-unneeded "$f"
+  chmod 0755 "$f"
+done
+[ -f android/n71gpu-test/n71gpu-test.apk ] || die "android/n71gpu-test/n71gpu-test.apk is missing"
+cp android/n71gpu-test/n71gpu-test.apk out/payload/n71gpu-test.apk
+[ -f android/n71bootcue/n71bootcue.apk ] || die "android/n71bootcue/n71bootcue.apk is missing"
+cp android/n71bootcue/n71bootcue.apk out/payload/n71bootcue.apk
+# TalkBack and eSpeak are not in the Cuttlefish image; fetch and verify them.
+sh tools/get-accessibility.sh
+ls -lh out/payload/bin out/payload/n71*.apk
+say "android payload done"

@@ -1,0 +1,30 @@
+ro.adb.secure=0
+ro.secure=0
+persist.sys.usb.config=adb
+ro.setupwizard.mode=DISABLED
+
+# Sightless OS
+ro.product.brand=Sightless OS
+ro.product.model=Sightless OS
+ro.product.manufacturer=Sightless OS
+ro.radio.noril=1
+
+# Performance & 2GB RAM optimizations
+ro.config.low_ram=true
+dalvik.vm.heapgrowthlimit=128m
+dalvik.vm.heapsize=256m
+ro.lmk.use_psi=true
+debug.sf.hw=1
+debug.egl.hw=1
+debug.sf.latch_unsignaled=1
+persist.sys.ui.hw=true
+profiler.force_disable_err_rpt=1
+profiler.force_disable_ulog=1
+
+# GPU path: Mesa PowerVR Vulkan driver + zink GL. n71graphics.sh probes it
+# and binds CPU libraries over the same names if it is not up.
+debug.mesa.pvr.i.want.a.broken.vulkan.driver=1
+debug.mesa.loader.driver.override=zink
+
+# Bluetooth serial for the Cuttlefish Bluetooth HAL: n71bt's PTY.
+vendor.ser.bt-uart=/dev/n71bt

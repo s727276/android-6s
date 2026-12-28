@@ -1,0 +1,20 @@
+# Build output and working caches (rebuilt or re-fetched by the scripts)
+/out/
+/logs/
+/bin/
+/m1n1/
+/remote_boot/
+/.cache/
+
+# Apple restore files and extracted firmware (downloaded by steps/2-get-apple-files.sh)
+/apple/
+
+# Android/Google image downloads and temporary files
+*.part
+*.raw
+*.img
+
+# Python and macOS clutter
+__pycache__/
+*.pyc
+.DS_Store

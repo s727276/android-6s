@@ -1,0 +1,71 @@
+service n71dbg /odm/bin/n71dbg.sh
+    user root
+    group root shell
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+# Hardware buttons: gpio-keys is grabbed and re-emitted as an Android keyboard
+# (Home, long-press Home = recents, volume, power).
+service n71keys /odm/bin/n71keys
+    user root
+    group root input
+    seclabel u:r:su:s0
+    disabled
+
+# Bluetooth: PTY at /dev/n71bt bridged to hci0's user channel for the
+# Cuttlefish Bluetooth HAL.
+service n71bt /odm/bin/n71bt
+    user root
+    group root bluetooth net_bt_admin
+    seclabel u:r:su:s0
+    disabled
+
+service n71audio /odm/bin/n71audio.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+service n71wifi /odm/bin/n71wifi.sh
+    user root
+    group root system
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+# First-boot accessibility: installs TalkBack, eSpeak and the boot cue,
+# enables TalkBack, then plays the end-of-boot sound and spoken line.
+service n71access /odm/bin/n71access.sh
+    user root
+    group root system
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+on init
+    # Bind payload programs and libraries, try GPU, fall back to CPU, and
+    # bind audio XML. This must finish before the services below start.
+    exec u:r:su:s0 root root -- /odm/bin/n71graphics.sh
+    start n71dbg
+    start n71bt
+
+on early-boot
+    # Grab gpio-keys before InputReader opens the input devices.
+    start n71keys
+    start n71audio
+
+on boot
+    start n71wifi
+
+on post-fs-data
+    exec u:r:su:s0 root root -- /odm/bin/n71frp.sh
+    exec u:r:su:s0 root root -- /odm/bin/n71swap.sh
+
+# Do not disable TalkBack or any text-to-speech service here.
+on property:sys.boot_completed=1
+    exec u:r:su:s0 root root -- /system/bin/settings put global window_animation_scale 0
+    exec u:r:su:s0 root root -- /system/bin/settings put global transition_animation_scale 0
+    exec u:r:su:s0 root root -- /system/bin/settings put global animator_duration_scale 0
+    start n71access

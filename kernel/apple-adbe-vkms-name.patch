@@ -1,0 +1,14 @@
+diff --git a/drivers/gpu/drm/adbe/adbe_drv.c b/drivers/gpu/drm/adbe/adbe_drv.c
+index a396288f35..282f47eca0 100644
+--- a/drivers/gpu/drm/adbe/adbe_drv.c
++++ b/drivers/gpu/drm/adbe/adbe_drv.c
+@@ -1697,7 +1697,8 @@ static const struct drm_driver adbe_drm_driver = {
+ 	.fops = &adbe_fops,
+ 	DRM_GEM_DMA_DRIVER_OPS_WITH_DUMB_CREATE(adbe_dumb_create),
+ 	DRM_FBDEV_DMA_DRIVER_OPS,
+-	.name = "adbe",
++	/* Cuttlefish minigbm only knows the vkms dumb-buffer backend. */
++	.name = "vkms",
+ 	.desc = "Apple A9 display pipe",
+ 	.major = 1,
+ 	.minor = 0,
