@@ -3,9 +3,10 @@
 # zink) and the native programs for aarch64 Android, into out/payload.
 # Runs on the Mac (or on Linux) before step 3's kernel build.
 #
-# Requirements: meson, ninja, pkg-config, the NDK r30 (fetched here if
-# missing), and for the Mesa host compiler tools: LLVM headers/llvm-config,
-# libclc, spirv-llvm-translator and spirv-tools with their pkg-config files.
+# Requirements: meson, ninja, pkg-config, glslangValidator, the NDK r30
+# (fetched here if missing), and for the Mesa host compiler tools: LLVM
+# headers/llvm-config, libclc, spirv-llvm-translator and spirv-tools with
+# their pkg-config files.
 set -e
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
@@ -14,9 +15,25 @@ ROOT=$(pwd)
 die() { echo "build-android: $*" >&2; exit 1; }
 say() { echo "== $*"; }
 
-for t in meson ninja pkg-config git python3 curl; do
-  command -v $t >/dev/null 2>&1 || die "missing $t (run sh steps/1-setup-mac.sh)"
+# ---- preflight: name every missing tool before the long build starts ------
+MISSING=
+need() { command -v "$1" >/dev/null 2>&1 || MISSING="$MISSING $1"; }
+for t in meson ninja pkg-config git python3 curl glslangValidator make cc c++; do
+  need "$t"
 done
+command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || MISSING="$MISSING sha256sum"
+# clang and lld for the m1n1 build (env.sh sets LLVM and LLD on macOS)
+if [ -n "$LLVM" ]; then
+  [ -x "$LLVM/clang" ] || MISSING="$MISSING clang"
+else
+  need clang
+fi
+if [ -n "$LLD" ]; then
+  [ -x "$LLD/ld.lld" ] || MISSING="$MISSING lld"
+else
+  need ld.lld
+fi
+[ -z "$MISSING" ] || die "missing:$MISSING (run sh steps/1-setup-mac.sh)"
 
 # ---- host compiler tools dependencies --------------------------------------
 if command -v brew >/dev/null 2>&1; then
