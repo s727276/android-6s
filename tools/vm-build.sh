@@ -19,7 +19,7 @@ fi
 # Keep the patched kernel tree and its built objects unless the patch set
 # changed. Delete android-6s/.cache/kernel-patches.sha to patch it again.
 KSTAMP=$W/.cache/kernel-patches.sha
-KSUM=$(cat "$W"/kernel/*.patch | sha256sum | cut -d' ' -f1)
+KSUM=$(cat "$W"/kernel/*.patch "$W"/kernel/config | sha256sum | cut -d' ' -f1)
 if [ "$(cat "$KSTAMP" 2>/dev/null)" = "$KSUM" ] && [ -d firmware/apple ]; then
   echo "kernel source already patched, keeping built files"
 else
@@ -34,6 +34,9 @@ else
   sed -i 's/brcmf_info(/brcmf_err(bus, /g' drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c
   sed -i 's|^#include <linux/netfilter/xt_ecn.h>|#include <linux/netfilter/xt_ecn.h>\n#ifndef XT_DSCP_MASK\n#define XT_DSCP_MASK 0xfc\n#endif|' net/netfilter/xt_ecn.c
   cp $W/kernel/config .config
+  # No 60 s wait for each missing Wi-Fi firmware name: let the driver fail
+  # fast and fall through to the built-in apple,albarossa file.
+  sed -i 's/^CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y/# CONFIG_FW_LOADER_USER_HELPER_FALLBACK is not set/' .config
   # Firmware: built-in for GPU, Bluetooth, Wi-Fi and regulatory.db, plus the
   # touch firmware. get-firmware.py fills apple/firmware; step 2 builds z2fw.
   rm -rf firmware
