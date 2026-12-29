@@ -53,7 +53,7 @@ echo "waiting for Android"
 S=$(date +%s)
 i=0
 U=
-while [ $i -lt 120 ]; do
+while [ $i -lt 360 ]; do
   sleep 5
   i=$((i + 1))
   H=$(python3 tools/n71.py host 2>/dev/null)
